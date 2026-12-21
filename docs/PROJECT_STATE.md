@@ -1,7 +1,7 @@
 # Project State
 
 ## Current version
-v0.103.3
+v0.104.0
 
 ## Project goal
 Automation Platform is a personal automation system built around an extensible plugin architecture, reachable over Telegram and a web interface.
@@ -407,6 +407,19 @@ Implemented:
 * a bookmarklet from `/links/save` opens a small window with the address and
   a description field; saving needs a click and the session's CSRF token, so
   a page that opens the window cannot save anything by itself
+
+⸻
+
+Subscriptions
+
+* `/subscriptions` tracks weekly, monthly, quarterly and yearly payments in
+  RUB, USD or EUR. Active entries are grouped by due date. Paused and
+  archived entries have separate tabs.
+* Automatic payments roll forward on the calendar. Manual payments stay
+  overdue until confirmed. Only confirmation with a selected category posts
+  an expense, using the actual rouble amount for foreign currencies.
+* One reminder the day before, starting at 09:00 in the display time zone.
+  The demo has three examples, a 25-entry limit and no notifications.
 
 ⸻
 

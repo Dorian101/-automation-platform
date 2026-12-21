@@ -32,6 +32,7 @@ from app.plugins.manager import PluginManager
 from app.plugins.notes import NotesPlugin
 from app.plugins.reminders import RemindersPlugin
 from app.plugins.snippets import SnippetsPlugin
+from app.plugins.subscriptions import SubscriptionsPlugin
 from app.plugins.system import SystemPlugin
 from app.plugins.todo import TodoPlugin
 from app.watch import Watch
@@ -53,6 +54,7 @@ def build_manager(database, notifier, users, links, logger) -> PluginManager:
     manager.register(SnippetsPlugin(database, persons=persons))
     manager.register(BookmarksPlugin(database, persons=persons))
     manager.register(ExpensesPlugin(database, persons=persons))
+    manager.register(SubscriptionsPlugin(notifier, database, persons=persons))
     manager.register(ApplicationsPlugin(database, persons=persons))
     manager.register(CollectionsPlugin(database, persons=persons))
     manager.register(FilesPlugin(database, persons=persons))

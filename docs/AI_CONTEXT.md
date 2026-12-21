@@ -150,6 +150,7 @@ Repositories:
 - users_repo.py
 - sessions_repo.py
 - expenses_repo.py
+- subscriptions_repo.py
 - applications_repo.py
 - visits_repo.py
 
@@ -381,6 +382,11 @@ notifier; the last dates are on `/admin/status`.
   the page;
   titles fetched in the background through a resolver that drops non-public
   addresses; one row per normalized URL
+- Subscriptions: web-only `/subscriptions`, migration 028. Calendar recurrence
+  preserves the original billing day across short months. Confirmation checks
+  ownership and revision and writes the optional expense in the same transaction.
+  The worker claims tomorrow's active non-guest occurrences once per date
+  before delivery through Notifier, including its quiet hours policy.
 - Expenses: page at /expenses, web-only; spending by category plus incomes
   (`salary` or `other`), edited in place, categories renamed or archived
 - Applications: page at /applications, web-only, statuses are a state machine
