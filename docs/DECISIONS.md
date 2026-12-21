@@ -3248,3 +3248,18 @@ arriving from a search, so the earlier choice to make `/about`, `/project` and
 - Open Graph previews in messengers still work: a noindex header does not stop
   a preview bot from reading the page.
 
+
+## 2026-12-21
+
+### Decision
+Run web password work in one dedicated thread and bound admission to four
+jobs including the running one. Return 503 with a two-second retry hint
+when full. Keep database operations on the original thread.
+
+### Reason
+An unrelated static request waited hundreds of milliseconds during login.
+The shared event loop also serves the bot. Each scrypt calculation consumes
+substantial memory, so unrestricted parallel hashes would trade one stall
+for memory pressure. Recheck credentials and registration policy after the
+wait, and clear only login attempts up to admission. Keep the synchronous
+database pool while measuring handler time, SQL calls and loop lag.

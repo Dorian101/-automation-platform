@@ -10,7 +10,7 @@ from app.core.config import Config
 from app.core.identity import Identity
 from app.core.person import PersonResolver
 from app.db.api_keys_repo import ApiKeysRepository
-from app.db.database import Database
+from app.db.database import Database, QueryStats, query_stats
 from app.db.feedback_repo import FeedbackRepository
 from app.db.links_repo import TelegramLinksRepository
 from app.db.passkeys_repo import PasskeysRepository
@@ -57,7 +57,7 @@ from .passkeys import PasskeyRoutes
 from .ratelimit import Blocklist, RateLimiter, client_ip
 from .responses import not_found
 from .responses import redirect as _redirect
-from .signin import SignInRoutes
+from .signin import SignInRoutes, password_worker
 
 logger = logging.getLogger(__name__)
 
@@ -453,6 +453,7 @@ class WebServer(
     def build_app(self) -> web.Application:
         app = web.Application(
             middlewares=[
+                _measure_request,
                 self._nonce,
                 self._maintenance,
                 self._authenticate,
@@ -464,6 +465,8 @@ class WebServer(
         # the one an exception turns into a 500 — middleware, running before
         # the handler, would not be reached when no response is ever built.
         app.on_response_prepare.append(_security_headers)
+        app.cleanup_ctx.append(password_worker)
+        app.cleanup_ctx.append(_monitor_loop)
         app.add_routes(
             [
                 web.get("/login", self._login_form),
@@ -574,6 +577,51 @@ class WebServer(
         self._runner = None
 
         logger.info("Web interface stopped")
+
+
+@web.middleware
+async def _measure_request(request, handler):
+    if request.path == "/api/events":
+        return await handler(request)
+    stats = QueryStats()
+    token = query_stats.set(stats)
+    start = time.perf_counter()
+    try:
+        return await handler(request)
+    finally:
+        elapsed = time.perf_counter() - start
+        query_stats.reset(token)
+        logger.log(
+            logging.INFO if elapsed >= 0.05 else logging.DEBUG,
+            "HTTP handler=%s ms=%.2f sql_calls=%d sql_ms=%.2f",
+            getattr(request.match_info.handler, "__name__", "unknown"),
+            elapsed * 1000,
+            stats.count,
+            stats.seconds * 1000,
+        )
+
+
+async def _monitor_loop(app):
+    loop = asyncio.get_running_loop()
+    handle = None
+    peak = 0
+    report = loop.time() + 60
+
+    def tick(expected):
+        nonlocal peak, report, handle
+        now = loop.time()
+        peak = max(peak, now - expected)
+        if now >= report:
+            logger.info("Event loop peak lag_ms=%.2f", peak * 1000)
+            peak = 0
+            report = now + 60
+        handle = loop.call_at(now + 0.02, tick, now + 0.02)
+
+    tick(loop.time())
+    try:
+        yield
+    finally:
+        handle.cancel()
 
 
 async def _security_headers(request: web.Request, response: web.Response) -> None:

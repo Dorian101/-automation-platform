@@ -13,6 +13,7 @@ AUTH_HEADER = "X-Platform-Auth"
 SESSION_COOKIE = "platform_session"
 
 DAY_SECONDS = 86400
+_RESOLVED_USER = web.RequestKey("resolved_user", User | None)
 
 
 def verify_access(request: web.Request) -> web.Response | None:
@@ -51,6 +52,14 @@ def resolve_user(
     session — and a check that "is this account active" exists in exactly one
     place, rather than in each thing that later needs to ask.
     """
+    if request.method != "GET" or request.path == "/api/events":
+        return _lookup_user(request, users, sessions)
+    if _RESOLVED_USER not in request:
+        request[_RESOLVED_USER] = _lookup_user(request, users, sessions)
+    return request[_RESOLVED_USER]
+
+
+def _lookup_user(request, users, sessions) -> User | None:
     token = request.cookies.get(SESSION_COOKIE, "")
 
     if not token:

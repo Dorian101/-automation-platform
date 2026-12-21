@@ -98,12 +98,18 @@ class RateLimiter:
         while len(self._hits) > MAX_KEYS:
             del self._hits[next(iter(self._hits))]
 
-    def clear(self, key: str) -> None:
+    def clear(self, key: str, *, through: float | None = None) -> None:
         """Forget an address's history — used on a successful login.
 
         Without this, a correct password just typed after a handful of typos
         would land on the same block as the typos themselves.
         """
+        hits = self._hits.get(key)
+        if through is not None:
+            while hits and hits[0] <= through:
+                hits.popleft()
+            if hits:
+                return
         self._hits.pop(key, None)
 
 

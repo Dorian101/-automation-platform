@@ -228,15 +228,16 @@ class AccountRoutes:
     async def _index(self, request: web.Request) -> web.Response:
         user = self._current_user(request)
 
+        link = self._links.get_by_user_id(user.id)
         nonce = ""
-        if telegram_linking_enabled() and self._links.get_by_user_id(user.id) is None:
+        if telegram_linking_enabled() and link is None:
             nonce = _new_nonce()
 
         session_token = request.cookies.get(SESSION_COOKIE, "")
         csrf = self._csrf.session_token(session_token) if session_token else ""
 
         body = _render_index(
-            self._links.get_by_user_id(user.id) if user else None,
+            link,
             nonce,
             self._nav(request),
             csrf=csrf,

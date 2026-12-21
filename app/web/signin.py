@@ -1,10 +1,14 @@
+import asyncio
 import html
 import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 from aiohttp import web
 from psycopg.errors import UniqueViolation
 
 from app.core.config import Config
+from app.core.passwords import hash_password
 from app.db.sessions_repo import digest
 from app.db.visits_repo import SIGNIN, SIGNUP
 
@@ -102,6 +106,31 @@ def _signup_link(open_: bool) -> str:
     return '<p class="alt">Нет аккаунта? <a href="/signup">Регистрация</a></p>'
 
 
+_WORKER = web.AppKey("password_worker")
+MAX_PASSWORD_JOBS = 4
+
+
+async def password_worker(app):
+    pool = ThreadPoolExecutor(max_workers=1)
+    app[_WORKER] = pool, set()
+    try:
+        yield
+    finally:
+        await asyncio.to_thread(pool.shutdown, cancel_futures=True)
+
+
+async def _password_work(request, function, *args):
+    pool, pending = request.app[_WORKER]
+    if len(pending) >= MAX_PASSWORD_JOBS:
+        raise web.HTTPServiceUnavailable(
+            text="Сервис занят. Попробуйте позже.", headers={"Retry-After": "2"}
+        )
+    future = asyncio.get_running_loop().run_in_executor(pool, function, *args)
+    pending.add(future)
+    future.add_done_callback(pending.discard)
+    return await asyncio.shield(future)
+
+
 class SignInRoutes:
     async def _login_form(self, request: web.Request) -> web.Response:
         if self._identity(request) is not None:
@@ -166,7 +195,13 @@ class SignInRoutes:
                 status=429,
             )
 
-        user = self._users.authenticate(username, password)
+        admitted = time.monotonic()
+        credentials = self._users.credentials(username)
+        user = await _password_work(
+            request, self._users.check_password, *credentials, password
+        )
+        if user is not None and self._users.credentials(username) != credentials:
+            user = None
 
         if user is None:
             # The message does not say which half was wrong: an unknown
@@ -184,7 +219,7 @@ class SignInRoutes:
 
         # A correct password after a run of typos reloads the allowance rather
         # than starting the next window from the typos' count.
-        self._rate.clear(rate_key(request, "login", username))
+        self._rate.clear(rate_key(request, "login", username), through=admitted)
 
         keys = self._passkeys.for_user(user.id)
 
@@ -314,7 +349,11 @@ class SignInRoutes:
             )
 
         try:
-            user = self._users.create(username, password)
+            trimmed = self._users.validate_username(username)
+            stored = await _password_work(request, hash_password, password)
+            if not self._settings.signup_open():
+                return web.Response(status=404)
+            user = self._users.create_with_hash(trimmed, stored)
         except ValueError as error:
             # PasswordError is a ValueError, so a short password and an empty
             # username both arrive here carrying a message written for the

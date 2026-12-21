@@ -1,4 +1,8 @@
+import asyncio
+import logging
 import re
+import threading
+from unittest.mock import Mock
 
 import pytest
 from aiohttp import CookieJar
@@ -1159,3 +1163,103 @@ class TestAStaleForm:
         # Some page rendered, not a refusal.
         assert page.status in (200, 303)
         assert "Форма устарела" not in await response.text()
+
+
+def test_success_preserves_later_attempts(monkeypatch):
+    limiter = RateLimiter()
+    times = iter([1, 2, 3, 4])
+    monkeypatch.setattr("app.web.ratelimit.time.monotonic", lambda: next(times))
+    assert limiter.allow("account", 2, 60)
+    assert limiter.allow("account", 2, 60)
+    limiter.clear("account", through=1)
+    assert limiter.allow("account", 2, 60)
+    assert not limiter.allow("account", 2, 60)
+
+
+async def test_login_can_be_revoked_while_hashing(
+    anonymous_client, secured_server, users, login, monkeypatch
+):
+    started = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+    check = secured_server._users.check_password
+
+    def slow_check(*args):
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(5)
+        return check(*args)
+
+    monkeypatch.setattr(secured_server._users, "check_password", slow_check)
+    attempt = asyncio.create_task(login(anonymous_client, expect_status=401))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        response = await asyncio.wait_for(anonymous_client.get("/login"), 2)
+        assert response.status == 200
+        users.set_active(users.get_by_username(TEST_USERNAME).id, False)
+    finally:
+        release.set()
+    await attempt
+
+
+async def test_signup_runs_off_loop(signup_client, monkeypatch):
+    from app.web import signin
+
+    main = threading.get_ident()
+    original = signin.hash_password
+
+    def check_thread(password):
+        assert threading.get_ident() != main
+        return original(password)
+
+    monkeypatch.setattr(signin, "hash_password", check_thread)
+    assert (await _signup(signup_client)).status == 303
+
+
+async def test_password_queue_is_bounded(anonymous_client, secured_server, monkeypatch):
+    from app.web import signin
+
+    monkeypatch.setattr(signin, "MAX_PASSWORD_JOBS", 1)
+    started = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def busy(*args):
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(5)
+
+    monkeypatch.setattr(secured_server._users, "check_password", busy)
+    first = asyncio.create_task(_login_post(anonymous_client))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        assert (await _login_post(anonymous_client)).status == 503
+    finally:
+        release.set()
+    assert (await first).status == 401
+
+
+async def test_console_reuses_lookups(client, secured_server, monkeypatch, caplog):
+    monkeypatch.setattr("app.web.account.telegram_linking_enabled", lambda: True)
+    lookups = []
+    for repo, method in (
+        (secured_server._sessions, "lookup"),
+        (secured_server._links, "get_by_user_id"),
+    ):
+        lookup = Mock(wraps=getattr(repo, method))
+        monkeypatch.setattr(repo, method, lookup)
+        lookups.append(lookup)
+
+    with caplog.at_level(logging.DEBUG, logger="app.web.server"):
+        for _ in range(2):
+            assert (await client.get("/")).status == 200
+    assert [lookup.call_count for lookup in lookups] == [2, 2]
+    pattern = r"handler=_index ms=[0-9.]+ sql_calls=[1-9]\d* sql_ms="
+    assert len(re.findall(pattern, caplog.text)) == 2
+
+
+async def test_signup_closes_during_hash(
+    signup_client, secured_server, users, monkeypatch
+):
+    enabled = iter([True, True, False])
+    monkeypatch.setattr(secured_server._settings, "signup_open", lambda: next(enabled))
+    assert (await _signup(signup_client)).status == 404
+    assert users.get_by_username("newcomer") is None

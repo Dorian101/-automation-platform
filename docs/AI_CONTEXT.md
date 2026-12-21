@@ -490,6 +490,20 @@ to read as MSK.
 
 ## Web interface
 
+The aiohttp cleanup context owns one password worker per application.
+Only password hashing and verification leave the event loop. Before issuing
+a session or starting a passkey challenge, login rereads the account and
+stored hash. Registration rechecks the open flag before inserting.
+A cancelled waiter retains its queue slot until the underlying job finishes.
+GETs cache the effective user on the request except for /api/events, which
+must check for revocation throughout the stream.
+
+For non-streaming web requests, the server logs handler duration, SQL call
+count and cumulative execute/executemany time at INFO from 50 ms and DEBUG
+below that. The pool cursor uses request-local counters. SQL time excludes
+pool checkout and commit. Every minute the server logs the maximum lateness
+of a 20 ms event loop timer.
+
 `app/web/server.py` holds `WebServer`: its state, the middlewares and the one
 route table. The handlers live in mixin classes it inherits, one module per
 area: `account.py` (console home, Telegram link, push, quiet hours),

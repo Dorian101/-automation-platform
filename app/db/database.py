@@ -1,7 +1,39 @@
+from contextvars import ContextVar
+from dataclasses import dataclass
+from time import perf_counter
+
 import psycopg
 from psycopg_pool import ConnectionPool
 
 from app.core.config import Config
+
+
+@dataclass
+class QueryStats:
+    count: int = 0
+    seconds: float = 0
+
+
+query_stats = ContextVar("query_stats", default=None)
+
+
+class _TimedCursor(psycopg.Cursor):
+    def _measure(self, operation, *args, **kwargs):
+        stats = query_stats.get()
+        if stats is None:
+            return operation(*args, **kwargs)
+        start = perf_counter()
+        try:
+            return operation(*args, **kwargs)
+        finally:
+            stats.count += 1
+            stats.seconds += perf_counter() - start
+
+    def execute(self, *args, **kwargs):
+        return self._measure(super().execute, *args, **kwargs)
+
+    def executemany(self, *args, **kwargs):
+        return self._measure(super().executemany, *args, **kwargs)
 
 
 class Database:
@@ -44,6 +76,7 @@ class Database:
                 conninfo=_conninfo(),
                 min_size=self._min_size,
                 max_size=self._max_size,
+                kwargs={"cursor_factory": _TimedCursor},
                 open=True,
             )
 

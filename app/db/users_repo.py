@@ -44,6 +44,11 @@ class UsersRepository:
         the lowercased column can do its job, while username keeps whatever
         casing the caller supplied for display.
         """
+        trimmed = self.validate_username(username)
+        return self.create_with_hash(trimmed, hash_password(password))
+
+    @staticmethod
+    def validate_username(username: str) -> str:
         trimmed = username.strip()
 
         if not trimmed:
@@ -62,7 +67,10 @@ class UsersRepository:
                 "цифры, точки, дефисы и подчёркивания"
             )
 
-        password_hash = hash_password(password)
+        return trimmed
+
+    def create_with_hash(self, trimmed: str, password_hash: str) -> User:
+        trimmed = self.validate_username(trimmed)
 
         with self.database.connect() as conn:
             with conn.cursor() as cur:
@@ -137,13 +145,29 @@ class UsersRepository:
         verified before being rejected, so neither the existence of an account
         nor its state shows up in the response time.
         """
-        user = self.get_by_username(username)
-        stored = self._password_hash(user.id) if user else None
+        user, stored = self.credentials(username)
+        return self.check_password(user, stored, password)
 
+    def credentials(self, username: str) -> tuple[User | None, str | None]:
+        with self.database.connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, username, is_active, is_admin, created_at, password_hash
+                    FROM users
+                    WHERE lower(username) = lower(%s)
+                    """,
+                    (username.strip(),),
+                )
+                row = cur.fetchone()
+        return (_user(row), row[5]) if row else (None, None)
+
+    @staticmethod
+    def check_password(user, stored, password) -> User | None:
         if not verify_password(password, stored or _dummy_hash()):
             return None
 
-        if user is None or not user.is_active:
+        if user is None or not stored or not user.is_active:
             return None
 
         return user
@@ -274,17 +298,6 @@ class UsersRepository:
 
     def identity_for(self, user: User) -> Identity:
         return Identity(kind=WEB, id=user.username)
-
-    def _password_hash(self, user_id: int) -> str | None:
-        with self.database.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT password_hash FROM users WHERE id = %s",
-                    (user_id,),
-                )
-                row = cur.fetchone()
-
-        return row[0] if row else None
 
 
 def _escape_like(value: str) -> str:
