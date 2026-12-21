@@ -25,6 +25,7 @@ from app.db.passkeys_repo import TooManyPasskeys
 from app.db.sessions_repo import digest
 
 from . import visitor as visit_details
+from .assets import SCRIPT_URLS
 from .auth import SESSION_COOKIE
 from .common import form_value, render_card
 from .csrf import CSRF_FIELD
@@ -102,7 +103,7 @@ def passkeys_panel(keys, csrf: str, verified: bool, admin: bool) -> str:
     return (
         f'<div id="passkeys" data-csrf="{html.escape(csrf)}">'
         f'<p class="hint" id="passkey-state">{hint}</p>{add}{listing}</div>'
-        '<script src="/passkey.js" defer></script>'
+        f'<script src="{SCRIPT_URLS["/passkey.js"]}" defer></script>'
     )
 
 

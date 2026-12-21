@@ -44,6 +44,10 @@ class TestPageRoute:
 
         assert response.status == 200
         assert "text/html" in response.headers["Content-Type"]
+        body = await response.text()
+        assert "@import" not in body
+        assert "__FONT_FACES__" not in body
+        assert "url('/fonts/manrope-normal-latin.woff2')" in body
 
     async def test_page_embeds_its_description(self, client):
         body = await (await client.get("/expenses")).text()

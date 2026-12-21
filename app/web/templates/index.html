@@ -203,6 +203,25 @@ __MENU_STYLES__
 </main>
 
 <script nonce="__CSP_NONCE__">
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('#telegram-link');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  button.textContent = 'Загрузка Telegram…';
+  const widget = document.createElement('script');
+  widget.dataset.telegramLogin = button.dataset.telegramLogin;
+  widget.dataset.authUrl = button.dataset.authUrl;
+  widget.dataset.size = 'large';
+  widget.src = 'https://telegram.org/js/telegram-widget.js?22';
+  widget.onload = () => button.remove();
+  widget.onerror = () => {
+    widget.remove();
+    button.disabled = false;
+    button.textContent = 'Не удалось загрузить Telegram. Повторить';
+  };
+  button.after(widget);
+});
+
 const form = document.getElementById('form');
 const input = document.getElementById('input');
 const output = document.getElementById('output');

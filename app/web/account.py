@@ -12,8 +12,9 @@ from app.db.push_repo import BadSubscription, TooManyDevices
 from app.db.sessions_repo import digest
 
 from . import visitor as visit_details
+from .assets import SCRIPT_URLS, load_template
 from .auth import SESSION_COOKIE
-from .common import TEMPLATES_DIR, error_block, form_value, rate_key
+from .common import error_block, form_value, rate_key
 from .csrf import (
     CSRF_FIELD,
     FORGED_FORM_MESSAGE,
@@ -59,7 +60,7 @@ def _render_index(
     another string substitution inline: the alternative is three unrelated
     `replace()` calls that have to be kept in step by hand.
     """
-    source = (TEMPLATES_DIR / "index.html").read_text(encoding="utf-8")
+    source = load_template("index.html")
 
     source = source.replace("__NAV__", nav_html)
     source = source.replace("__MENU_STYLES__", menu_styles())
@@ -105,7 +106,7 @@ def _push_panel(devices: list, csrf: str) -> str:
         "автоматизаций приходят сюда, а в Telegram — только если устройств нет.</p>"
         '<button type="button" id="push-on">Включить на этом устройстве</button>'
         f"{test}{listing}</div>"
-        '<script src="/push.js" defer></script>'
+        f'<script src="{SCRIPT_URLS["/push.js"]}" defer></script>'
     )
 
 
@@ -153,21 +154,16 @@ def _telegram_panel(link, nonce: str, csrf: str) -> str:
             "</form>"
         )
 
-    # The widget script comes from telegram.org and replaces its own element
-    # with Telegram's login button, so the bot username and the return URL
-    # live on the <script> tag itself. The widget only looks at
-    # script[data-telegram-login]; putting those attributes on another
-    # element would leave it untouched and the account with nothing to click.
-    # The nonce rides along so the reply can be tied to the browser that
-    # asked.
+    if not nonce:
+        return '<a href="/">Повторить привязку Telegram</a>'
+
     return (
         '<p class="hint">Привяжите Telegram, чтобы напоминания, созданные '
         "здесь, приходили в бота.</p>"
-        f'<script async src="https://telegram.org/js/telegram-widget.js?22" '
+        '<button type="button" id="telegram-link" '
         f'data-telegram-login="{html.escape(Config.TELEGRAM_BOT_USERNAME)}" '
-        f'data-size="large" '
         f'data-auth-url="/account/telegram/link?nonce={nonce}">'
-        "</script>"
+        "Привязать Telegram</button>"
     )
 
 

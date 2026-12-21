@@ -1,7 +1,7 @@
 # Project State
 
 ## Current version
-v0.105.0
+v0.106.0
 
 ## Project goal
 Automation Platform is a personal automation system built around an extensible plugin architecture, reachable over Telegram and a web interface.
@@ -573,6 +573,11 @@ Implemented (v0.102.0):
 ⸻
 
 ## Web interface
+
+Public and plugin pages inline the font declarations. Local page scripts
+use content versions with a year of browser caching. The server caches
+template sources in memory. The console contacts Telegram for its login
+widget only after a click on the link button.
 
 Web login and registration share one scrypt worker with room for three
 waiting jobs. A full queue returns 503 with Retry-After. Ordinary GETs

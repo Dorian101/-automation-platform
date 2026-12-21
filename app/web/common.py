@@ -6,7 +6,7 @@ from aiohttp import web
 
 from app.core.config import Config
 
-from .pages import TEMPLATES_DIR
+from .assets import load_template
 from .ratelimit import client_ip
 
 # What a request carries to say it is the owner's own working rather than a
@@ -76,10 +76,10 @@ def render_card(
     in. A change to the card lands on both pages instead of one of them
     silently drifting.
     """
-    source = (TEMPLATES_DIR / template).read_text(encoding="utf-8")
+    source = load_template(template)
     source = source.replace(
         "__STYLES__",
-        (TEMPLATES_DIR / "_styles.html").read_text(encoding="utf-8"),
+        load_template("_styles.html"),
     )
 
     for name, value in replacements.items():

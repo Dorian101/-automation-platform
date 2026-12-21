@@ -295,7 +295,7 @@ class TestPublicPages:
         page = await (await guest.get("/project")).text()
         script = await guest.get("/project-page.js", allow_redirects=False)
 
-        assert 'src="/project-page.js"' in page
+        assert re.search(r'src="/project-page\.js\?v=[0-9a-f]{16}"', page)
         assert script.status == 200
         assert script.content_type == "text/javascript"
 

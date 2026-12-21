@@ -25,13 +25,14 @@ from . import i18n
 from . import visitor as visit_details
 from .account import AccountRoutes
 from .admin import SESSIONS_PATH, VISITS_PATH, AdminArea
+from .assets import load_template
 from .auth import (
     SESSION_COOKIE,
     resolve_identity,
     resolve_user,
     verify_access,
 )
-from .common import CSP_NONCE_PLACEHOLDER, TEMPLATES_DIR, leaves_no_trace
+from .common import CSP_NONCE_PLACEHOLDER, leaves_no_trace
 from .console import ConsoleRoutes
 from .csrf import CsrfSigner
 from .demo import VISITOR, DemoService, is_public_demo_path
@@ -741,7 +742,7 @@ def _open_in_maintenance(path: str) -> bool:
 
 
 def _render_maintenance() -> str:
-    source = (TEMPLATES_DIR / "maintenance.html").read_text(encoding="utf-8")
+    source = load_template("maintenance.html")
 
     return source.replace(
         "__PAGE_STYLES__",

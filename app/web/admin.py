@@ -27,7 +27,6 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
@@ -66,6 +65,7 @@ from app.db.visits_repo import (
     VisitsRepository,
 )
 from app.plugins.tables import data_tables, demo_tables
+from app.web.assets import load_template
 from app.web.auth import SESSION_COOKIE, resolve_user
 from app.web.common import form_value
 from app.web.csrf import CSRF_FIELD, CsrfSigner
@@ -88,8 +88,6 @@ ERRORS_PATH = ADMIN_PREFIX + "/errors"
 
 #: The longest announcement: one Telegram message.
 BROADCAST_LIMIT = 4096
-
-TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
 USERS: web.AppKey[UsersRepository] = web.AppKey("users", UsersRepository)
 SESSIONS: web.AppKey[SessionsRepository] = web.AppKey(
@@ -608,7 +606,7 @@ class AdminArea:
         The shell exists now that there are two sections. With one it would
         have been a wrapper around a single document.
         """
-        source = (TEMPLATES_DIR / "admin.html").read_text(encoding="utf-8")
+        source = load_template("admin.html")
 
         source = source.replace("__ADMIN_STYLES__", _admin_styles())
         source = source.replace("__MENU_STYLES__", menu_styles())
@@ -787,7 +785,7 @@ def _when(moment: datetime) -> str:
 
 
 def _admin_styles() -> str:
-    return (TEMPLATES_DIR / "_admin_styles.html").read_text(encoding="utf-8")
+    return load_template("_admin_styles.html")
 
 
 def _mine(request: web.Request) -> str | None:
@@ -898,7 +896,7 @@ def _pager(page: int, pages: int, query: str, hiding: bool, source: str = "") ->
 
 def _fragment(template: str, replacements: dict[str, str]) -> str:
     """Read one of the area's page bodies and fill in its placeholders."""
-    source = (TEMPLATES_DIR / template).read_text(encoding="utf-8")
+    source = load_template(template)
 
     for name, value in replacements.items():
         source = source.replace(name, value)

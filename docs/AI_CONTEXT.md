@@ -57,11 +57,11 @@ and give a number to try. `NotesRepository.entries()` returns `(id, text)` so
 the plugin can map a position to a row, and `delete()` is scoped to the
 identities being read as well as to the id.
 
-The console offers the pair through Telegram's Login Widget, gated on
-`TELEGRAM_BOT_USERNAME`. The widget finds the bot by a `script[data-telegram-login]`
-element and replaces that script tag with its own button, so both
-`data-telegram-login` and `data-auth-url` live on that `<script>` tag — putting
-them on a button next to it silently leaves the account with a dead button.
+The console loads the Telegram Login Widget on demand. When linking is
+enabled, the unlinked account gets a local button with the bot name and
+nonce-bearing callback URL. A delegated click handler copies those values
+to a new script as `data-telegram-login` and `data-auth-url` before inserting
+it. A script load error allows a retry.
 Verification lives in `app/web/telegram_auth.py` and
 is two checks more than the signature: the payload must be recent
 (`TELEGRAM_LOGIN_MAX_AGE_SECONDS`) and must carry a nonce issued to the browser
@@ -355,8 +355,9 @@ notifier; the last dates are on `/admin/status`.
   `/events.js` before `/live-page.js`.
 - The console `/` and the admin pages use `app/web/live_page.js`: on an event
   for its own path it refetches the page and swaps each `[data-live]` block
-  that changed, re-creating `<script src>` inside it so `push.js` and the
-  Telegram widget run again. A block someone has typed in is left alone until
+  that changed, re-creating `<script src>` inside it so `push.js` runs again.
+  The Telegram button still waits for a click after a swap. A block someone
+  has typed in is left alone until
   the page is reloaded; focus alone does not hold a refresh back (`/admin/visits`
   autofocuses its filter) and is put back on the same field after the swap.
   Without a ping for 60 s the page polls itself every 10 s: some networks (a
@@ -676,12 +677,18 @@ bars drawn on an 80–100 % scale. `app/web/about_hero.js`, served at
 target, moves the target mark and rewrites the line under the table. Without
 the script the table reads complete at the 90 % target.
 
-Page scripts are served `no-cache`, so a page and its script always match.
-`/fonts/*` is cached for a year as `immutable`: never edit a font or
-a stylesheet there in place, publish it under a new name. The public pages load
-`almanac.css` (Onest, Literata, IBM Plex Mono); `fonts.css` with Manrope and
-JetBrains Mono stays for anything that still links it. Compression is Caddy's
-`encode`, not the app's.
+`app/web/assets.py` reads the local page scripts at import and derives
+`?v=` from the first 16 hex digits of each SHA-256 digest. Only a matching
+URL earns a year of immutable caching. Bare URLs, stale versions and
+`/sw.js` get the current bytes with `no-cache`. Template sources and plugin
+scripts are cached on first use. Restart the process to pick up edits.
+Rendered HTML, session data and nonces stay per request.
+
+The public styles inline `almanac.css` (Onest, Literata, IBM Plex Mono).
+Plugin styles inline `fonts.css` (Manrope and JetBrains Mono). The browser
+selects the WOFF2 files by Unicode range. Assets served under `/fonts/`
+are immutable for a year, so publish changes under new filenames.
+Caddy handles compression.
 
 ## Navigation
 

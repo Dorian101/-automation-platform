@@ -2,6 +2,7 @@
 who hears about it."""
 
 import asyncio
+import re
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -172,7 +173,7 @@ class TestTheButton:
         body = await (await client.get(path)).text()
 
         assert 'class="feedback-open"' in body
-        assert '<script src="/feedback.js" defer></script>' in body
+        assert re.search(r'<script src="/feedback\.js\?v=[0-9a-f]{16}" defer>', body)
 
     async def test_the_script_is_public(self, client):
         response = await client.get("/feedback.js")

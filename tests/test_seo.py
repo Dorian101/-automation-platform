@@ -8,6 +8,7 @@ anywhere on the site, which is the one thing that stops a crawler finding
 them.
 """
 
+import hashlib
 import importlib
 import json
 import re
@@ -356,7 +357,7 @@ class TestTheResumePage:
         assert 'id="print-resume" class="button outline" type="button" hidden' in page
         assert 'id="share-page" type="button" class="text-button" hidden' in page
         assert page.count('data-copy="') == 2
-        assert 'src="/about-page.js"' in page
+        assert re.search(r'src="/about-page\.js\?v=[0-9a-f]{16}"', page)
 
     async def test_the_printout_leaves_the_screen_controls_out(self, crawler):
         page = await (await crawler.get("/about")).text()
@@ -687,7 +688,7 @@ class TestWhenTheLinkIsShared:
         assert response.content_type == "text/javascript"
 
         page = await (await crawler.get("/about")).text()
-        assert 'src="/about-hero.js"' in page
+        assert re.search(r'src="/about-hero\.js\?v=[0-9a-f]{16}"', page)
 
     async def test_no_url_when_the_public_name_is_unknown(
         self, web_server, monkeypatch
@@ -753,3 +754,28 @@ class TestInstallableApp:
         for path in ("/login", "/about"):
             body = await (await crawler.get(path)).text()
             assert '<link rel="manifest" href="/manifest.webmanifest">' in body
+
+
+async def test_public_fonts_are_inline(crawler):
+    page = await (await crawler.get("/about")).text()
+    assert "@import" not in page
+    assert "__FONT_FACES__" not in page
+    assert "url('/fonts/literata-normal-400-cyrillic.woff2')" in page
+
+
+async def test_only_current_script_urls_are_immutable(crawler):
+    page = await (await crawler.get("/about")).text()
+    urls = re.findall(r'<script src="(/[^"]+)"', page)
+    assert len(urls) == 4
+    for url in urls:
+        response = await crawler.get(url)
+        body = await response.read()
+        assert response.status == 200
+        assert url.endswith("?v=" + hashlib.sha256(body).hexdigest()[:16])
+        policy = response.headers["Cache-Control"]
+        assert policy == "public, max-age=31536000, immutable"
+
+    for path in ("/about-page.js", "/about-page.js?v=old", "/sw.js", "/sw.js?v=old"):
+        response = await crawler.get(path)
+        assert response.status == 200
+        assert response.headers["Cache-Control"] == "no-cache"

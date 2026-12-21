@@ -16,11 +16,12 @@ a note or a category a person typed cannot become markup.
 
 import html
 import json
+from functools import cache
 from pathlib import Path
 
 from . import i18n
+from .assets import FONTS_DIR, TEMPLATES_DIR, load_template, read_text
 
-TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 PAGE_SCRIPTS = tuple(
     TEMPLATES_DIR.parent / "plugin_page" / name
     for name in ("draw.js", "actions.js", "live.js")
@@ -171,23 +172,21 @@ def account_block(
 
 
 def menu_styles() -> str:
-    """The menu's styles, read per request.
-
-    The pages do not share a stylesheet — the console has its own and the
-    documents another — so the menu is injected alongside the navigation
-    rather than living in either. Defining it in the document stylesheet is
-    what left it unstyled on the console: the markup arrived, the styling
-    did not, and the `<details>` fell back to a row of underlined links.
-    """
-    return (TEMPLATES_DIR / "_menu_styles.html").read_text(encoding="utf-8")
+    return load_template("_menu_styles.html")
 
 
+@cache
 def page_styles() -> str:
-    return (TEMPLATES_DIR / "_page_styles.html").read_text(encoding="utf-8")
+    return load_template("_page_styles.html").replace(
+        "__FONT_FACES__", read_text(FONTS_DIR / "almanac.css")
+    )
 
 
+@cache
 def app_styles() -> str:
-    return (TEMPLATES_DIR / "_app_styles.html").read_text(encoding="utf-8")
+    return load_template("_app_styles.html").replace(
+        "__FONT_FACES__", read_text(FONTS_DIR / "fonts.css")
+    )
 
 
 def render_plugin_page(
@@ -203,7 +202,7 @@ def render_plugin_page(
     script element; the block is ``type="application/json"``, which the browser
     treats as data and never executes.
     """
-    source = (TEMPLATES_DIR / "_plugin_page.html").read_text(encoding="utf-8")
+    source = load_template("_plugin_page.html")
 
     source = source.replace(
         "__TITLE__",
@@ -227,7 +226,7 @@ def render_plugin_page(
     source = source.replace(
         "__PAGE_SCRIPT__",
         "\n".join(
-            Path(path).read_text(encoding="utf-8")
+            read_text(Path(path))
             for path in (*PAGE_SCRIPTS, *([script] if script else []))
         ),
     )
@@ -245,7 +244,7 @@ def render_demo_landing(links: list[dict], nav_html: str) -> str:
     Lists the pages that exist rather than naming any, so a plugin added later
     appears here without this being edited.
     """
-    source = (TEMPLATES_DIR / "_demo.html").read_text(encoding="utf-8")
+    source = load_template("_demo.html")
 
     source = source.replace("__NAV__", nav_html)
     source = source.replace("__MENU_STYLES__", menu_styles())
@@ -279,7 +278,7 @@ def render_not_found() -> str:
     navigation, because the closed administration answers with it too:
     anything else that differed would tell a stranger where that area lives.
     """
-    source = (TEMPLATES_DIR / "not_found.html").read_text(encoding="utf-8")
+    source = load_template("not_found.html")
 
     return source.replace(
         "__PAGE_STYLES__",

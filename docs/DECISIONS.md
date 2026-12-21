@@ -3263,3 +3263,17 @@ substantial memory, so unrestricted parallel hashes would trade one stall
 for memory pressure. Recheck credentials and registration policy after the
 wait, and clear only login attempts up to admission. Keep the synchronous
 database pool while measuring handler time, SQL calls and loop lag.
+
+## 2026-12-21
+
+### Decision
+Inline the local font declarations, version page scripts by content and
+load the Telegram widget only after the user requests it.
+
+### Reason
+The font stylesheet import delayed first paint by one network round trip.
+Omitting any of the six WOFF2 files loaded on the Russian résumé changed
+the rendered page. Keep the files and their Unicode ranges. Script URLs
+can now stay in the browser cache across releases until the bytes change.
+Keep the service worker on its stable update URL. Render the local Telegram
+button first so opening the console does not depend on a third party.

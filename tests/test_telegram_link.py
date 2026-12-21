@@ -140,6 +140,8 @@ class TestTheButton:
         body = await (await signed_in.get("/")).text()
 
         assert BOT_USERNAME in body
+        assert '<button type="button" id="telegram-link"' in body
+        assert 'src="https://telegram.org/' not in body
         assert "data-telegram-login" in body
 
     async def test_the_button_carries_a_nonce(self, signed_in):

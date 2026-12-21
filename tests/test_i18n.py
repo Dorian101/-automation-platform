@@ -5,7 +5,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from app.web import i18n
-from app.web.common import TEMPLATES_DIR
+from app.web.assets import TEMPLATES_DIR
 from app.web.documents import _experience
 
 BASE_URL = "https://public.example"

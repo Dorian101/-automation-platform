@@ -287,5 +287,5 @@ class TestTheStream:
         page = await (await client.get("/")).text()
 
         assert 'data-live="quiet"' in page
-        assert '<script src="/live-page.js" defer>' in page
+        assert re.search(r'<script src="/live-page\.js\?v=[0-9a-f]{16}" defer>', page)
         assert (await client.get("/live-page.js")).status == 200

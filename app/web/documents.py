@@ -22,7 +22,8 @@ from app.notifications import tell_admins
 
 from . import i18n
 from .admin import FEEDBACK_PATH
-from .common import TEMPLATES_DIR, leaves_no_trace
+from .assets import FONTS_DIR, SCRIPT_URLS, SCRIPTS, load_template
+from .common import leaves_no_trace
 from .pages import (
     menu_styles,
     page_styles,
@@ -46,26 +47,6 @@ FAVICON_SVG = Path(__file__).resolve().parent / "favicon.svg"
 OG_IMAGE_PNG = Path(__file__).resolve().parent / "og-image.png"
 
 
-# Self-hosted fonts, beside the module like the icon and the preview image: an
-# asset, not markup. The woff2 files and the `@font-face` rules live in
-# `fonts/`, generated once and served without an external request.
-FONTS_DIR = Path(__file__).resolve().parent / "fonts"
-
-
-# The /about hero. A file rather than inline: the CSP allows scripts from this
-# origin, and an inline one would need a nonce the page does not carry.
-ABOUT_HERO_JS = Path(__file__).resolve().parent / "about_hero.js"
-
-
-ABOUT_PAGE_JS = Path(__file__).resolve().parent / "about_page.js"
-
-
-PROJECT_PAGE_JS = Path(__file__).resolve().parent / "project_page.js"
-
-
-FEEDBACK_JS = Path(__file__).resolve().parent / "feedback.js"
-
-
 APP_ASSETS = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/icon-192.png": ("icon-192.png", "image/png"),
@@ -85,20 +66,6 @@ LOCALIZED_DOCUMENTS = tuple(
 RELEASED_DOCUMENTS = tuple(
     i18n.prefix(lang) + path for lang in i18n.RELEASED for path in DOCUMENT_PATHS
 )
-
-
-SCRIPTS = {
-    "/about-hero.js": ABOUT_HERO_JS,
-    "/about-page.js": ABOUT_PAGE_JS,
-    "/project-page.js": PROJECT_PAGE_JS,
-    "/feedback.js": FEEDBACK_JS,
-    "/contact.js": Path(__file__).resolve().parent / "contact.js",
-    "/push.js": Path(__file__).resolve().parent / "push.js",
-    "/passkey.js": Path(__file__).resolve().parent / "passkey.js",
-    "/live-page.js": Path(__file__).resolve().parent / "live_page.js",
-    "/events.js": Path(__file__).resolve().parent / "events.js",
-    "/sw.js": Path(__file__).resolve().parent / "sw.js",
-}
 
 
 # The live request on the project page. Public and it touches the database, so
@@ -234,7 +201,7 @@ def theme_head(body: str = "") -> str:
     lang = found.group(1) if found else i18n.DEFAULT
     if lang not in i18n.LANGUAGES:
         lang = i18n.DEFAULT
-    theme = (TEMPLATES_DIR / "_theme.html").read_text(encoding="utf-8")
+    theme = load_template("_theme.html")
     return theme + i18n.script_strings(lang)
 
 
@@ -255,7 +222,7 @@ def _render_page(
     page starts needing anything per-visitor, that is the signal to reconsider
     whether it belongs in PUBLIC_PATHS at all.
     """
-    source = (TEMPLATES_DIR / template).read_text(encoding="utf-8")
+    source = load_template(template)
     source = i18n.localize(source, lang)
     source = source.replace("__NAV__", nav_html)
     source = source.replace("__MENU_STYLES__", menu_styles())
@@ -544,21 +511,19 @@ class DocumentRoutes:
 
     async def _script(self, request: web.Request) -> web.Response:
         """A public page's script, served as a file for the CSP's sake."""
+        versioned = request.path_qs == SCRIPT_URLS.get(request.path)
         return web.Response(
-            body=SCRIPTS[request.path].read_bytes(),
+            body=SCRIPTS[request.path],
             content_type="text/javascript",
-            # Revalidated, because a page and a stale script of the day before
-            # do not fit together.
-            headers={"Cache-Control": "no-cache"},
+            headers={
+                "Cache-Control": (
+                    "public, max-age=31536000, immutable" if versioned else "no-cache"
+                )
+            },
         )
 
     async def _fonts(self, request: web.Request) -> web.Response:
         """A self-hosted font file or its stylesheet.
-
-        The public pages reach for `/fonts/fonts.css` and `/fonts/*.woff2`.
-        Both are served from the `fonts/` directory without an external
-        request, so the typeface does not leak a visit to a font host and
-        stays available on a host without outbound font traffic.
 
         The name is taken from the URL and matched against the directory, so a
         path that is not a file in there answers 404 rather than reading an
