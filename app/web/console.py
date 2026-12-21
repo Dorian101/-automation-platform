@@ -138,6 +138,9 @@ class ConsoleRoutes:
         )
 
     async def _commands(self, request: web.Request) -> web.Response:
+        return web.json_response({"plugins": self._command_list()})
+
+    def _command_list(self) -> list[dict]:
         """The commands worth typing.
 
         A plugin that owns a page is left out. Its commands exist only so the
@@ -150,7 +153,7 @@ class ConsoleRoutes:
         fact about the plugin, and a page that hid what it was given would
         need to know the rule to hide it.
         """
-        plugins = [
+        return [
             {
                 "name": plugin.name,
                 "version": plugin.version,
@@ -164,8 +167,6 @@ class ConsoleRoutes:
             for plugin in self._manager.get_plugins()
             if not plugin.web_only and plugin.commands
         ]
-
-        return web.json_response({"plugins": plugins})
 
     async def _execute(self, request: web.Request) -> web.Response:
         identity = self._identity(request)

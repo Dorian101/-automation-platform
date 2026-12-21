@@ -1,5 +1,6 @@
 import hmac
 import html
+import json
 import logging
 import secrets
 from datetime import time
@@ -47,6 +48,7 @@ def _render_index(
     link,
     nonce: str,
     nav_html: str,
+    commands: list[dict],
     error: str = "",
     csrf: str = "",
     devices: list | None = None,
@@ -73,7 +75,9 @@ def _render_index(
         error_block(error),
     )
 
-    return source
+    return source.replace(
+        "__COMMANDS__", json.dumps(commands, ensure_ascii=False).replace("<", r"\u003c")
+    )
 
 
 def _push_panel(devices: list, csrf: str) -> str:
@@ -236,6 +240,7 @@ class AccountRoutes:
             link,
             nonce,
             self._nav(request),
+            self._command_list(),
             csrf=csrf,
             devices=self._push.devices(user.id) if user else [],
             quiet=self._users.quiet_hours(user.id) if user else None,
@@ -380,6 +385,7 @@ class AccountRoutes:
             self._links.get_by_user_id(user.id),
             "",
             nav_html,
+            self._command_list(),
             message,
             csrf=csrf,
         )

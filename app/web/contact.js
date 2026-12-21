@@ -20,6 +20,28 @@
     }).catch(() => {});
   }
 
+  const script = document.currentScript;
+  if (script.hasAttribute("data-prefetched")) {
+    if (document.prerendering) {
+      document.addEventListener("prerenderingchange", () => send("view"), { once: true });
+    } else {
+      send("view");
+    }
+  }
+
+  const next = script.dataset.next;
+  const network = navigator.connection;
+  if (next && HTMLScriptElement.supports?.("speculationrules") &&
+      !network?.saveData && !["slow-2g", "2g", "3g"].includes(network?.effectiveType)) {
+    const rules = document.createElement("script");
+    rules.type = "speculationrules";
+    rules.nonce = script.nonce;
+    rules.textContent = JSON.stringify({
+      prefetch: [{ where: { selector_matches: 'a[href="' + next + '"]' }, eagerness: "moderate" }]
+    });
+    document.head.append(rules);
+  }
+
   document.addEventListener("click", (event) => {
     if (!event.target.closest) return;
     const tracked = event.target.closest("[data-track]");

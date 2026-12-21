@@ -42,6 +42,7 @@ from .documents import (
     LOCALIZED_DOCUMENTS,
     RELEASED_DOCUMENTS,
     DocumentRoutes,
+    is_prefetch,
     repository_facts,
     theme_head,
 )
@@ -664,7 +665,7 @@ def _is_a_visit(request: web.Request, response: web.StreamResponse) -> bool:
         return False
 
     if request.path in RELEASED_DOCUMENTS:
-        return True
+        return not is_prefetch(request)
 
     return is_public_demo_path(request.path)
 

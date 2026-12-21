@@ -198,7 +198,8 @@ __MENU_STYLES__
 
   <div class="panel">
     <h2>Доступные команды</h2>
-    <div id="commands">Загрузка&hellip;</div>
+    <div id="commands"></div>
+    <script type="application/json" id="command-list">__COMMANDS__</script>
   </div>
 </main>
 
@@ -382,54 +383,44 @@ function makeArgsForm(command, fields) {
   return wrap;
 }
 
-fetch('/api/commands')
-  .then((response) => response.json())
-  .then((data) => {
-    const container = document.getElementById('commands');
-    container.innerHTML = '';
-
-    for (const plugin of data.plugins) {
-      const block = document.createElement('div');
-      block.className = 'plugin';
-
-      const name = document.createElement('div');
-      name.className = 'plugin-name';
-      name.textContent = plugin.description;
-      block.appendChild(name);
-
-      const list = document.createElement('ul');
-      for (const [command, description] of Object.entries(plugin.commands)) {
-        const fields = plugin.command_args && plugin.command_args[command];
-
-        const item = document.createElement('li');
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'chip';
-        chip.textContent = command;
-        // A command with arguments reveals labelled fields to fill in; one
-        // without runs the moment it is clicked.
-        chip.addEventListener('click', () => {
-          if (fields && fields.length) {
-            // One open form at a time: opening a form closes whatever else is
-            // open, so the list does not accumulate stray inputs.
-            document.querySelectorAll('#commands .args').forEach((el) => el.remove());
-            item.appendChild(makeArgsForm(command, fields));
-          } else {
-            void execute(command, '', true);
-          }
-        });
-        item.appendChild(chip);
-        item.appendChild(document.createTextNode(' — ' + description));
-        list.appendChild(item);
-      }
-      block.appendChild(list);
-
-      container.appendChild(block);
+{
+  const container = document.getElementById('commands');
+  const plugins = JSON.parse(document.getElementById('command-list').textContent);
+  for (const plugin of plugins) {
+    const block = document.createElement('div');
+    block.className = 'plugin';
+    const name = document.createElement('div');
+    name.className = 'plugin-name';
+    name.textContent = plugin.description;
+    block.appendChild(name);
+    const list = document.createElement('ul');
+    for (const [command, description] of Object.entries(plugin.commands)) {
+      const fields = plugin.command_args && plugin.command_args[command];
+      const item = document.createElement('li');
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.textContent = command;
+      // A command with arguments reveals labelled fields to fill in; one
+      // without runs the moment it is clicked.
+      chip.addEventListener('click', () => {
+        if (fields && fields.length) {
+          // One open form at a time: opening a form closes whatever else is
+          // open, so the list does not accumulate stray inputs.
+          document.querySelectorAll('#commands .args').forEach((el) => el.remove());
+          item.appendChild(makeArgsForm(command, fields));
+        } else {
+          void execute(command, '', true);
+        }
+      });
+      item.appendChild(chip);
+      item.appendChild(document.createTextNode(' — ' + description));
+      list.appendChild(item);
     }
-  })
-  .catch(() => {
-    document.getElementById('commands').textContent = 'Не удалось загрузить список команд.';
-  });
+    block.appendChild(list);
+    container.appendChild(block);
+  }
+}
 </script>
 <script src="/events.js" defer></script>
 <script src="/live-page.js" defer></script>

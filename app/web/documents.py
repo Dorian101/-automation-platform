@@ -17,12 +17,13 @@ from app.core.config import Config
 from app.core.identity import WEB, Identity, telegram
 from app.core.results import CommandError
 from app.db.migrations import MigrationRunner
-from app.db.visits_repo import ACTION, CONTACT
+from app.db.visits_repo import ACTION, CONTACT, VIEW
 from app.notifications import tell_admins
 
 from . import i18n
 from .admin import FEEDBACK_PATH
 from .assets import FONTS_DIR, SCRIPT_URLS, SCRIPTS, load_template
+from .auth import SESSION_COOKIE
 from .common import leaves_no_trace
 from .pages import (
     menu_styles,
@@ -53,6 +54,13 @@ APP_ASSETS = {
     "/icon-512.png": ("icon-512.png", "image/png"),
     "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
 }
+
+
+def is_prefetch(request: web.Request) -> bool:
+    return any(
+        request.headers.get(header, "").split(";")[0].strip().lower() == "prefetch"
+        for header in ("Sec-Purpose", "Purpose")
+    )
 
 
 DOCUMENT_PATHS = ("/about", "/project")
@@ -380,13 +388,24 @@ class DocumentRoutes:
             if base == "/about"
             else self._project_counts(lang)
         )
-        return _render_page(
+        hints = ""
+        if request.path in RELEASED_DOCUMENTS and SESSION_COOKIE not in request.cookies:
+            other = "/project" if base == "/about" else "/about"
+            hints = f'data-next="{i18n.prefix(lang)}{other}"'
+        prefetched = is_prefetch(request)
+        if prefetched:
+            hints += " data-prefetched"
+        replacements["__NAV_HINTS__"] = hints
+        response = _render_page(
             base.lstrip("/") + ".html",
             self._nav(request, lang),
             replacements=replacements,
             path=request.path,
             lang=lang,
         )
+        if prefetched:
+            response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     def _project_counts(self, lang: str = i18n.DEFAULT) -> dict[str, str]:
         plugins = self._manager.get_plugins()
@@ -640,7 +659,9 @@ class DocumentRoutes:
         target = payload.get("target")
         page = payload.get("page")
 
-        if target in CONTACT_TARGETS:
+        if target == "view" and page in RELEASED_DOCUMENTS:
+            kind, path = VIEW, page
+        elif target in CONTACT_TARGETS:
             kind, path = CONTACT, target
         elif target in ACTION_TARGETS and page in LOCALIZED_DOCUMENTS:
             kind, path = ACTION, f"{page}#{target}"

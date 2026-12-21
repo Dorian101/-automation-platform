@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import date
 
@@ -49,6 +50,22 @@ async def guest(web_server):
 
 
 class TestCommandsEndpoint:
+    async def test_console_embeds_the_api_commands_safely(
+        self, client, web_server, monkeypatch
+    ):
+        commands = web_server._command_list()
+        commands[0]["description"] = "</script><b>example</b>"
+        monkeypatch.setattr(web_server, "_command_list", lambda: commands)
+        page = await (await client.get("/")).text()
+        data = re.search(r'id="command-list">(.*?)</script>', page, re.S)
+        api = await (await client.get("/api/commands")).json()
+        assert json.loads(data.group(1)) == api["plugins"]
+        assert "/api/commands" not in page
+
+    async def test_signed_in_pages_do_not_speculate(self, client):
+        page = await (await client.get("/about")).text()
+        assert "data-next=" not in page
+
     async def test_lists_plugins_and_commands(self, client):
         response = await client.get("/api/commands")
 

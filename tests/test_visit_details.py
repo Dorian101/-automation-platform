@@ -369,3 +369,31 @@ class TestSourceFilter:
         body = await (await client.get("/admin/visits?from=nope")).text()
 
         assert '<td class="name">/demo</td>' in body
+
+
+@pytest.mark.parametrize("header", ["Sec-Purpose", "Purpose"])
+async def test_prefetch_only_counts_when_opened(client, database_with_schema, header):
+    response = await client.get("/project", headers={header: "prefetch"})
+    body = await response.text()
+    assert "data-prefetched" in body
+    assert 'data-next="/about"' in body
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert not _log(database_with_schema)
+
+    opened = await client.post("/contact", json={"target": "view", "page": "/project"})
+    assert opened.status == 200
+    row, = _log(database_with_schema)
+    assert (row.kind, row.path) == ("view", "/project")
+
+
+async def test_view_reports_only_accept_public_documents(client):
+    for page in ("/admin", "/demo", "/about?from=test", "/en/about"):
+        result = await client.post("/contact", json={"target": "view", "page": page})
+        assert result.status == 400
+
+
+async def test_ordinary_document_counts_immediately(client, database_with_schema):
+    body = await (await client.get("/about")).text()
+    assert 'data-next="/project"' in body
+    assert "data-prefetched" not in body
+    assert len(_log(database_with_schema)) == 1

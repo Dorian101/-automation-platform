@@ -566,7 +566,8 @@ unique. `redraw` animates moves, deletes and sorting only, never card edits.
 - GET /about, GET /project — static public documents
 - POST /logout — ends the session
 - GET / — HTML console
-- GET /api/commands — plugin and command metadata
+- GET /api/commands — plugin and command metadata. The console embeds the same
+  list as escaped JSON in the initial HTML using `_command_list()`
 - POST /api/command — execute a command
 - The console's command list is rendered as clickable chips. A click puts the
   command into the input box with a trailing space, so a command with arguments
@@ -691,6 +692,19 @@ are immutable for a year, so publish changes under new filenames.
 Caddy handles compression.
 
 ## Navigation
+
+On released documents without a session cookie, the deferred contact script
+uses its response nonce to install a moderate Speculation Rules prefetch for
+links to the other document in the same language. It skips Save-Data and
+reported 3G or slower connections. Ordinary links and cross-document view
+transitions work independently.
+
+A document GET marked by Sec-Purpose or Purpose as prefetch skips the view
+write and returns private, no-store HTML with a marker. The loaded script
+reports a view to POST /contact only when the document runs, waiting for
+activation if prerendered. This uses the existing JSON and rate checks and
+accepts only released document paths. A blocked script or failed report
+can leave a prefetched navigation uncounted.
 
 One navigation, rendered into every page by `pages.nav()`, built from what the
 plugins declare. Five hand-written copies of the menu block is how the one on

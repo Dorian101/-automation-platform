@@ -1,7 +1,7 @@
 # Project State
 
 ## Current version
-v0.106.0
+v0.107.0
 
 ## Project goal
 Automation Platform is a personal automation system built around an extensible plugin architecture, reachable over Telegram and a web interface.
@@ -573,6 +573,10 @@ Implemented (v0.102.0):
 ⸻
 
 ## Web interface
+
+Guests on the public résumé and project pages can prefetch the other
+document on navigation intent. Views count on opening. The console ships
+its command list in the initial HTML and retains the commands API.
 
 Public and plugin pages inline the font declarations. Local page scripts
 use content versions with a year of browser caching. The server caches

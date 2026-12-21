@@ -3277,3 +3277,17 @@ the rendered page. Keep the files and their Unicode ranges. Script URLs
 can now stay in the browser cache across releases until the bytes change.
 Keep the service worker on its stable update URL. Render the local Telegram
 button first so opening the console does not depend on a third party.
+
+## 2026-12-21
+
+### Decision
+Use browser prefetch on intent between the two public documents and
+embed the console command metadata on the first render.
+
+### Reason
+A navigation spent about 275 ms waiting for the first byte. Native
+prefetch keeps full navigations, history and view transitions. Limit it
+to guest links since the menu can contain account controls. Mark
+speculative responses so an abandoned hover never becomes a view.
+The command chips waited an additional network round trip for a small
+list already available to the renderer. Share its builder with the API.
