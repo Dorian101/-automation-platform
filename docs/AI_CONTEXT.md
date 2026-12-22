@@ -132,11 +132,14 @@ repositories using context managers. The migration from SQLite is complete
 (DECISIONS 2026-07-16) and the app has been psycopg-only since — moving to
 PostgreSQL is done work, never propose it again.
 
-`Database` is a connection pool (`psycopg_pool`): `connect()` borrows a
+`Database` manages psycopg pools. `connect()` borrows a synchronous
 connection and returns it on the way out of the `with` block, committing or
-rolling back as the block dictates. The pool opens lazily and is capped by
-`DB_POOL_MAX_SIZE` (20), so a request rate spike cannot open connections
-without limit; `DB_POOL_TIMEOUT_SECONDS` (5) makes a request fail fast when
+rolling back as the block dictates. Both pools share `DB_POOL_MAX_SIZE`
+(20). The web app opens and closes an async pool for session reads. Its cap
+is the smallest of eight, half the budget rounded down and the capacity
+above the synchronous minimum. The rest stays synchronous. With no room
+for an async connection, session reads use the synchronous path.
+`DB_POOL_TIMEOUT_SECONDS` (5) makes a request fail fast when
 the pool is full. Still count queries and never let a loop call a repository —
 the pool removes the per-connection cost, not the per-row one.
 
@@ -496,13 +499,16 @@ Only password hashing and verification leave the event loop. Before issuing
 a session or starting a passkey challenge, login rereads the account and
 stored hash. Registration rechecks the open flag before inserting.
 A cancelled waiter retains its queue slot until the underlying job finishes.
-GETs cache the effective user on the request except for /api/events, which
+Protected GETs and localized documents preload the session and user in one
+async statement, including a conditional last_seen update. Other methods
+keep synchronous checks. GETs cache the effective user except for /api/events, which
 must check for revocation throughout the stream.
 
 For non-streaming web requests, the server logs handler duration, SQL call
 count and cumulative execute/executemany time at INFO from 50 ms and DEBUG
 below that. The pool cursor uses request-local counters. SQL time excludes
-pool checkout and commit. Every minute the server logs the maximum lateness
+pool checkout and explicit commit. Async SQL includes time waiting for the
+event loop to resume after I/O. Every minute the server logs the maximum lateness
 of a 20 ms event loop timer.
 
 `app/web/server.py` holds `WebServer`: its state, the middlewares and the one
@@ -969,6 +975,12 @@ filterable by page and, since v0.101.0, by source: `from=<tag>` keeps the rows
 whose `visitor` hash has a row with that `campaign`, so a tagged arrival
 brings its untagged later pages along. Only tags present in the log are
 accepted; anything else shows the whole log.
+
+**Page views.** The web app queues up to 256 views in memory, including
+prefetch activations. One worker writes them in order via the synchronous
+pool in a thread. It notifies admin pages after a successful write. Views
+use enqueue time. Overflow drops the incoming view and logs a warning.
+Cleanup allows five seconds to drain. Other events still write inline.
 
 **Contacts.** `/contact.js` on `/about` and `/project` posts
 `{"target": "telegram"|"email"|"github"}` to `POST /contact` when such a link

@@ -11,7 +11,7 @@ import re
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from tests.conftest import TEST_PASSWORD, TEST_USERNAME, with_passkey
+from tests.conftest import TEST_PASSWORD, TEST_USERNAME, wait_for_views, with_passkey
 
 ADMIN_PREFIX = "/admin"
 USERS_PATH = "/admin/users"
@@ -44,7 +44,9 @@ async def new_client(web_server):
     made = []
 
     async def _make() -> TestClient:
-        client = TestClient(TestServer(web_server.build_app()))
+        app = web_server.build_app()
+        app.on_response_prepare.append(wait_for_views)
+        client = TestClient(TestServer(app))
         await client.start_server()
         made.append(client)
         return client

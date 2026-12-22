@@ -1,7 +1,7 @@
 # Project State
 
 ## Current version
-v0.107.0
+v0.108.0
 
 ## Project goal
 Automation Platform is a personal automation system built around an extensible plugin architecture, reachable over Telegram and a web interface.
@@ -1107,8 +1107,12 @@ deployment that never sets it records everything as before.
   present at that moment. A plugin registered afterwards has a menu entry but
   no address. Only reachable by a test today; it would matter for anything
   that loads a plugin at runtime.
-* Database access goes through a shared connection pool (`psycopg_pool`,
-  opened lazily and capped at `DB_POOL_MAX_SIZE`), so a request reuses a
+* Database access uses psycopg pools sharing one `DB_POOL_MAX_SIZE` cap.
+  Session and user reads on protected GETs and localized documents use an
+  async pool when capacity permits. SSE keeps checking for revocation.
+  Page views go through a bounded background queue. Sign-ins, sign-ups,
+  contacts and actions still write inline.
+  Both pools open connections on demand, so a request reuses a
   connection instead of opening one — the fix to the visit-log page's
   four-second, four-hundred-connection read was to pool, on top of asking
   once rather than once per row.

@@ -3291,3 +3291,46 @@ to guest links since the menu can contain account controls. Mark
 speculative responses so an abandoned hover never becomes a view.
 The command chips waited an additional network round trip for a small
 list already available to the renderer. Share its builder with the API.
+
+## 2026-12-22
+
+### Session reads on the shared event loop
+
+Start with protected GETs and localized documents. Use one autocommit
+statement for the live session, user and throttled last_seen update. Separate
+async capacity keeps synchronous borrowers from blocking the loop while
+waiting for a connection held by a suspended coroutine. Keep the existing
+total cap. SSE rechecks revocation throughout the stream. Mutations retain
+their existing transaction boundaries.
+
+Local aiohttp TestClient, signed in, 160 requests per scenario, median of
+three p95 values in milliseconds against 5392f56. Eight concurrent requests
+reduced client latency from 11.11 to 9.69 for /, 4.35 to 2.09 for
+/api/commands and 11.62 to 9.73 for /about. Loop lag at a 1 ms probe fell
+from 10.51 to 5.80, 3.62 to 1.02 and 10.47 to 6.44 respectively.
+Async checkout p95 reached 4.34 ms on /. SQL wall time can rise as other
+handlers run during a query. These results do not explain production spikes.
+
+Skipping the entire view recording path in a temporary test brought /about
+to 5.53 ms at concurrency eight and 1.07 ms at concurrency one. This estimates
+the maximum savings from moving view writes out of the request.
+
+### Background page views
+
+Queue only views, including activation of a prefetched page. Capture the
+event time before enqueueing so a later contact saved immediately still
+sorts after the view. Keep raw requests and IP addresses out of the queue.
+One worker uses the existing synchronous repository in a thread, keeping
+the same connection budget. Notify live admin pages after commit.
+
+The queue holds 256 waiting views. Drop the newest view on overflow and
+warn. A failed insert is logged and skipped. Shutdown waits up to five
+seconds for the queue to drain. An insert already running in a thread
+may finish later. A crash can lose pending views. Sign-ins, sign-ups,
+contacts and actions still write inline.
+
+Three paired local runs against the async session implementation, each
+with 160 signed-in /about requests per scenario, gave median p95 latency
+of 1.68 to 1.29 ms at concurrency one and 10.76 to 7.04 ms at eight.
+At eight, p95 loop lag fell from 6.38 to 3.75 ms. Background inserts are
+outside the request SQL metrics.

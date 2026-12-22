@@ -104,7 +104,8 @@ class VisitsRepository:
         agent: str | None = None,
         bot: bool = False,
         campaign: str | None = None,
-    ) -> None:
+        at: datetime | None = None,
+    ) -> bool:
         """Write one event.
 
         Called on the way out of a public request, which is the only place that
@@ -120,16 +121,16 @@ class VisitsRepository:
                 with conn.cursor() as cur:
                     cur.execute(
                         "INSERT INTO visits (kind, path, identity, referrer, "
-                        "visitor, agent, bot, campaign) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                        "visitor, agent, bot, campaign, at) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, "
+                        "COALESCE(%s, CURRENT_TIMESTAMP))",
                         (kind, path, identity, referrer, visitor, agent, bot,
-                         campaign),
+                         campaign, at),
                     )
                 conn.commit()
+            return True
         except Exception:
-            # noqa: BLE001 — a visitor must not get an error page because
-            # the thing that counted the visit is unwell.
-            return
+            return False
 
     def recent(
         self,

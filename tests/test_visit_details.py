@@ -1,5 +1,7 @@
 """Telling visitors apart without keeping who they are, and the sessions view."""
 
+import asyncio
+import threading
 from datetime import datetime, timedelta
 
 import pytest
@@ -8,7 +10,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from app.db.visits_repo import Visit, VisitsRepository
 from app.web import visitor
 from app.web.admin import SESSION_GAP_MINUTES, _sessions
-from tests.conftest import TEST_USERNAME, with_passkey
+from tests.conftest import TEST_USERNAME, wait_for_views, with_passkey
 
 IPHONE = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 "
@@ -105,7 +107,9 @@ class TestSalt:
 @pytest.fixture
 async def client(manager, database_with_schema, web_server_factory):
     server = web_server_factory(manager, database_with_schema)
-    test_client = TestClient(TestServer(server.build_app()))
+    app = server.build_app()
+    app.on_response_prepare.append(wait_for_views)
+    test_client = TestClient(TestServer(app))
     await test_client.start_server()
     yield test_client
     await test_client.close()
@@ -392,8 +396,71 @@ async def test_view_reports_only_accept_public_documents(client):
         assert result.status == 400
 
 
-async def test_ordinary_document_counts_immediately(client, database_with_schema):
+async def test_ordinary_document_counts_without_a_beacon(client, database_with_schema):
     body = await (await client.get("/about")).text()
     assert 'data-next="/project"' in body
     assert "data-prefetched" not in body
     assert len(_log(database_with_schema)) == 1
+
+
+async def test_busy_view_queue_keeps_contacts_and_drains_on_shutdown(
+    manager, database_with_schema, web_server_factory, monkeypatch, caplog
+):
+    monkeypatch.setattr("app.web.server.VIEW_QUEUE_SIZE", 1)
+    server = web_server_factory(manager, database_with_schema)
+    record = server._visits.record
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = threading.Event()
+
+    def delayed(kind, **details):
+        if kind == "view":
+            loop.call_soon_threadsafe(started.set)
+            if not release.wait(5):
+                raise TimeoutError
+        return record(kind, **details)
+
+    monkeypatch.setattr(server._visits, "record", delayed)
+    async with TestClient(TestServer(server.build_app())) as browser:
+        try:
+            async with asyncio.timeout(3):
+                assert (await browser.get("/about")).status == 200
+                await started.wait()
+                opened = await browser.post(
+                    "/contact", json={"target": "view", "page": "/project"}
+                )
+                assert opened.status == 200
+                assert (await browser.get("/about")).status == 200
+                assert "View queue full" in caplog.text
+                click = await browser.post("/contact", json={"target": "telegram"})
+                assert click.status == 200
+                assert [v.kind for v in _log(database_with_schema)] == ["contact"]
+        finally:
+            release.set()
+
+    assert [v.path for v in _log(database_with_schema)] == [
+        "telegram", "/project", "/about"
+    ]
+
+
+async def test_failed_view_does_not_notify_or_stop_worker(
+    manager, database_with_schema, web_server_factory, monkeypatch, caplog
+):
+    server = web_server_factory(manager, database_with_schema)
+    record = server._visits.record
+    notifications = []
+
+    def fail_about(kind, **details):
+        if details["path"] == "/about":
+            return False
+        return record(kind, **details)
+
+    monkeypatch.setattr(server._visits, "record", fail_about)
+    monkeypatch.setattr(server, "_visit_recorded", lambda: notifications.append(1))
+    async with TestClient(TestServer(server.build_app())) as browser:
+        assert (await browser.get("/about")).status == 200
+        assert (await browser.get("/project")).status == 200
+
+    assert "View write failed" in caplog.text
+    assert [v.path for v in _log(database_with_schema)] == ["/project"]
+    assert len(notifications) == 1

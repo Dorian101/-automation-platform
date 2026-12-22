@@ -670,13 +670,13 @@ class DocumentRoutes:
 
         if not leaves_no_trace(request):
             identity = self._identity(request)
-            self._visits.record(
-                kind,
-                path=path,
-                identity=str(identity) if identity else None,
-                **self._details(request),
-            )
-            self._visit_recorded()
+            details = self._details(request)
+            details["identity"] = str(identity) if identity else None
+            if kind == VIEW:
+                self._queue_view(request, path=path, **details)
+            else:
+                self._visits.record(kind, path=path, **details)
+                self._visit_recorded()
 
         return web.json_response({"ok": True})
 

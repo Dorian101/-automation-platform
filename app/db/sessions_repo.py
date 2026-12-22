@@ -2,8 +2,10 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 from datetime import datetime
+from time import perf_counter
 
-from .database import Database
+from .database import Database, query_stats
+from .users_repo import User
 
 # Long enough that a leaked dump cannot be replayed, short enough to fit the
 # column comfortably.
@@ -76,6 +78,35 @@ class SessionsRepository:
     def get_user_id(self, token: str) -> int | None:
         found = self.lookup(token)
         return found[0] if found else None
+
+    async def lookup_user(self, token: str) -> tuple[User, bool] | None:
+        token_hash = _digest(token)
+        async with self.database.session_pool.connection() as conn:
+            start = perf_counter()
+            try:
+                cur = await conn.execute(
+                    """
+                    WITH touched AS (
+                        UPDATE sessions SET last_seen = CURRENT_TIMESTAMP
+                        WHERE token_hash = %s AND expires_at > CURRENT_TIMESTAMP
+                          AND (last_seen IS NULL OR last_seen
+                               < CURRENT_TIMESTAMP - make_interval(secs => %s))
+                    )
+                    SELECT u.id, u.username, u.is_active, u.is_admin,
+                           u.created_at, s.passkey
+                    FROM sessions s JOIN users u ON u.id = s.user_id
+                    WHERE s.token_hash = %s AND s.expires_at > CURRENT_TIMESTAMP
+                    """,
+                    (token_hash, TOUCH_SECONDS, token_hash),
+                )
+                row = await cur.fetchone()
+            finally:
+                stats = query_stats.get()
+                if stats is not None:
+                    stats.count += 1
+                    stats.seconds += perf_counter() - start
+
+        return (User(*row[:5]), row[5]) if row else None
 
     def lookup(self, token: str) -> tuple[int, bool] | None:
         if not token:

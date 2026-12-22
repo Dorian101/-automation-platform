@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from time import perf_counter
 
 import psycopg
-from psycopg_pool import ConnectionPool
+from psycopg_pool import AsyncConnectionPool, ConnectionPool
 
 from app.core.config import Config
 
@@ -37,23 +37,32 @@ class _TimedCursor(psycopg.Cursor):
 
 
 class Database:
-    """A shared pool of PostgreSQL connections.
-
-    Every repository takes the one ``Database`` instance and asks it for a
-    connection, so there is a single pool rather than one per caller. The pool
-    is opened lazily — on the first ``connect()`` — and ``close()`` returns to
-    it what it lent out, which is how the process shuts the pool down cleanly.
-
-    ``connect()`` hands back a context manager: the same ``with
-    database.connect() as conn`` every repository already wrote. Psycopg's
-    pool commits on a clean exit and rolls back on an exception, so a query
-    that raises leaves no half-open transaction for the next borrower.
-    """
-
     def __init__(self) -> None:
         self._min_size = Config.DB_POOL_MIN_SIZE
         self._max_size = Config.DB_POOL_MAX_SIZE
+        self._async_size = min(8, self._max_size // 2, self._max_size - self._min_size)
+        self._max_size -= self._async_size
+        self.session_pool: AsyncConnectionPool | None = None
         self._pool: ConnectionPool | None = None
+
+    async def session_connections(self, app):
+        if not self._async_size:
+            yield
+            return
+
+        async with AsyncConnectionPool(
+            conninfo=_conninfo(),
+            min_size=0,
+            max_size=self._async_size,
+            timeout=Config.DB_POOL_TIMEOUT_SECONDS,
+            kwargs={"autocommit": True},
+            open=False,
+        ) as pool:
+            self.session_pool = pool
+            try:
+                yield
+            finally:
+                self.session_pool = None
 
     def connect(self):
         """Return a connection borrowed from the pool, opened on first use.

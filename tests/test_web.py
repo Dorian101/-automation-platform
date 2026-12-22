@@ -5,7 +5,9 @@ from datetime import date
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
+from app.core.config import Config
 from app.core.identity import WEB, Identity, telegram
+from app.db.sessions_repo import SessionsRepository
 from app.web.documents import TRACE_ATTEMPTS, _experience
 from app.web.server import WebServer
 from tests.conftest import TEST_USERNAME
@@ -47,6 +49,36 @@ async def guest(web_server):
     test_server = TestServer(web_server.build_app())
     async with TestClient(test_server) as test_client:
         yield test_client
+
+
+async def test_session_read_uses_async_pool_and_observes_revocation(
+    client, database_with_schema, monkeypatch,
+):
+    db = database_with_schema
+    if Config.DB_POOL_MAX_SIZE <= max(1, Config.DB_POOL_MIN_SIZE):
+        assert db.session_pool is None
+        assert (await client.get("/api/commands")).status == 200
+        return
+    assert db.session_pool.max_size + db._pool.max_size == Config.DB_POOL_MAX_SIZE
+
+    def unexpected_lookup(*args):
+        pytest.fail("Synchronous session lookup")
+
+    monkeypatch.setattr(SessionsRepository, "lookup", unexpected_lookup)
+    with db.connect() as conn:
+        conn.execute("UPDATE sessions SET last_seen = NULL")
+
+    assert (await client.get("/api/commands")).status == 200
+    with db.connect() as conn:
+        seen = conn.execute("SELECT last_seen FROM sessions").fetchone()[0]
+        assert seen is not None
+
+    assert (await client.get("/api/commands")).status == 200
+    with db.connect() as conn:
+        assert conn.execute("SELECT last_seen FROM sessions").fetchone()[0] == seen
+        conn.execute("DELETE FROM sessions")
+
+    assert (await client.get("/api/commands")).status == 401
 
 
 class TestCommandsEndpoint:

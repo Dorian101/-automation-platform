@@ -37,7 +37,7 @@ from app.plugins.notes import NotesPlugin
 from app.plugins.reminders import RemindersPlugin
 from app.plugins.snippets import SnippetsPlugin
 from app.web.auth import AUTH_HEADER, SESSION_COOKIE
-from app.web.server import WebServer
+from app.web.server import VIEW_QUEUE, WebServer
 
 TEST_USERNAME = "alexey"
 TEST_PASSWORD = "correct-horse-battery"
@@ -435,3 +435,7 @@ def assert_no_placeholders(name: str, body: str) -> None:
         assert placeholder not in body, (
             f"{placeholder} survived into the page rendered from {name}"
         )
+
+
+async def wait_for_views(request, response):
+    await request.config_dict[VIEW_QUEUE].join()

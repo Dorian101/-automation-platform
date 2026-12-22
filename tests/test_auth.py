@@ -1240,8 +1240,9 @@ async def test_password_queue_is_bounded(anonymous_client, secured_server, monke
 async def test_console_reuses_lookups(client, secured_server, monkeypatch, caplog):
     monkeypatch.setattr("app.web.account.telegram_linking_enabled", lambda: True)
     lookups = []
+    sessions = secured_server._sessions
     for repo, method in (
-        (secured_server._sessions, "lookup"),
+        (sessions, "lookup_user" if sessions.database.session_pool else "lookup"),
         (secured_server._links, "get_by_user_id"),
     ):
         lookup = Mock(wraps=getattr(repo, method))

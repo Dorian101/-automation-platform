@@ -2,6 +2,7 @@ import asyncio
 import logging
 import secrets
 import time
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 from aiohttp import web
@@ -28,6 +29,7 @@ from .admin import SESSIONS_PATH, VISITS_PATH, AdminArea
 from .assets import load_template
 from .auth import (
     SESSION_COOKIE,
+    preload_user,
     resolve_identity,
     resolve_user,
     verify_access,
@@ -62,6 +64,8 @@ from .responses import redirect as _redirect
 from .signin import SignInRoutes, password_worker
 
 logger = logging.getLogger(__name__)
+VIEW_QUEUE = web.AppKey("view_queue", asyncio.Queue)
+VIEW_QUEUE_SIZE = 256
 
 
 # Only pages that make sense without a session are reachable without one.
@@ -326,19 +330,52 @@ class WebServer(
 
         return response
 
+    def _queue_view(self, request, **details):
+        queue = request.app[VIEW_QUEUE]
+        try:
+            queue.put_nowait(dict(at=datetime.now(UTC), **details))
+        except asyncio.QueueFull:
+            logger.warning("View queue full, dropping view")
+
+    async def _write_views(self, queue):
+        while True:
+            details = await queue.get()
+            try:
+                if await asyncio.to_thread(self._visits.record, VIEW, **details):
+                    self._visit_recorded()
+                else:
+                    logger.warning("View write failed")
+            except Exception:
+                logger.exception("View worker failed")
+            finally:
+                queue.task_done()
+
+    async def _view_worker(self, app):
+        queue = app[VIEW_QUEUE]
+        worker = asyncio.create_task(self._write_views(queue))
+        try:
+            yield
+        finally:
+            try:
+                await asyncio.wait_for(queue.join(), timeout=5)
+            except TimeoutError:
+                logger.warning("View queue drain timed out, %d pending", queue.qsize())
+            finally:
+                worker.cancel()
+                await asyncio.gather(worker, return_exceptions=True)
+
     @web.middleware
     async def _record_visit(self, request: web.Request, handler):
         response = await handler(request)
 
         if _is_a_visit(request, response) and not leaves_no_trace(request):
-            self._visits.record(
-                VIEW,
+            self._queue_view(
+                request,
                 path=request.path,
                 identity=_visitor(request, self._users, self._sessions),
                 referrer=_referrer_origin(request),
                 **self._details(request),
             )
-            self._visit_recorded()
 
         return response
 
@@ -437,6 +474,9 @@ class WebServer(
         if denied is not None:
             return denied
 
+        if request.method == "GET" and request.path in LOCALIZED_DOCUMENTS:
+            await preload_user(request, self._sessions)
+
         if (
             request.path in PUBLIC_PATHS
             or request.path.startswith(("/fonts/", *self._public_prefixes))
@@ -446,6 +486,9 @@ class WebServer(
 
         if isinstance(request.match_info.http_exception, web.HTTPNotFound):
             return not_found()
+
+        if request.method == "GET" and request.path != "/api/events":
+            await preload_user(request, self._sessions)
 
         if self._identity(request) is None:
             return self._login_required(request)
@@ -467,6 +510,9 @@ class WebServer(
         # the one an exception turns into a 500 — middleware, running before
         # the handler, would not be reached when no response is ever built.
         app.on_response_prepare.append(_security_headers)
+        app.cleanup_ctx.append(self._database.session_connections)
+        app[VIEW_QUEUE] = asyncio.Queue(maxsize=VIEW_QUEUE_SIZE)
+        app.cleanup_ctx.append(self._view_worker)
         app.cleanup_ctx.append(password_worker)
         app.cleanup_ctx.append(_monitor_loop)
         app.add_routes(

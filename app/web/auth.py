@@ -40,6 +40,13 @@ def verify_access(request: web.Request) -> web.Response | None:
     return None
 
 
+async def preload_user(request: web.Request, sessions: SessionsRepository) -> None:
+    token = request.cookies.get(SESSION_COOKIE)
+    if token and _RESOLVED_USER not in request and sessions.database.session_pool:
+        found = await sessions.lookup_user(token)
+        request[_RESOLVED_USER] = _session_user(request, *found) if found else None
+
+
 def resolve_user(
     request: web.Request,
     users: UsersRepository,
@@ -71,8 +78,10 @@ def _lookup_user(request, users, sessions) -> User | None:
         return None
 
     user_id, passkey = found
-    user = users.get_by_id(user_id)
+    return _session_user(request, users.get_by_id(user_id), passkey)
 
+
+def _session_user(request, user: User | None, passkey: bool) -> User | None:
     if user is None or not user.is_active:
         return None
 
